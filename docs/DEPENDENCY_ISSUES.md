@@ -214,8 +214,9 @@ file, so `DISK.from_pretrained("depth")` fails with either.
 **Workaround:** `av1sfm.learned.disk_weights` loads the file with
 `weights_only=False`. Because that can run code contained in the file, it
 first checks the file's SHA-256 (`9c2ee4de…c07abe`) and unpickles nothing else.
-A fix upstream would be to publish the weights re-saved with a current
-`torch.save`.
+The same problem affects other kornia models; it is reported upstream as
+[kornia #7127](https://github.com/kornia/kornia/issues/7127), which proposes
+publishing the weights re-saved with a current `torch.save`.
 
 With PyTorch 2.16.0 the results are those of 2.15.0: on KITTI 00 frames 0 and
 1, the same 5,000 DISK keypoints per image and the same LightGlue matches, on
