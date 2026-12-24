@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import pickle
+import socket
 from pathlib import Path
 
 import pytest
@@ -42,19 +44,36 @@ class Malicious:
         return Path.touch, (self.marker,)
 
 
-def test_other_files_are_not_unpickled(tmp_path, monkeypatch):
-    marker = tmp_path / "executed"
-    path = tmp_path / "checkpoints" / learned.DISK_FILE
-    path.parent.mkdir()
-    path.write_bytes(pickle.dumps(Malicious(marker)))
-    before = path.read_bytes()
-    monkeypatch.setattr(torch.hub, "get_dir", lambda: str(tmp_path))
+@pytest.fixture
+def cache(tmp_path, monkeypatch) -> Path:
+    """The weights' path in an empty hub cache."""
+    monkeypatch.setattr(torch.hub, "get_dir", lambda: str(tmp_path / "hub"))
+    return tmp_path / "hub" / "checkpoints" / learned.DISK_FILE
 
-    def offline(*_args, **_kwargs):
-        raise OSError("offline")
 
-    monkeypatch.setattr(torch.hub, "download_url_to_file", offline)
-    with pytest.raises(RuntimeError, match="could not get DISK's weights"):
+def test_other_files_are_not_unpickled(tmp_path, monkeypatch, cache):
+    """Neither a cached nor a downloaded file with another hash is loaded."""
+    marker, served = tmp_path / "executed", tmp_path / "served.pth"
+    bad = pickle.dumps(Malicious(marker))
+    cache.parent.mkdir(parents=True)
+    cache.write_bytes(bad)
+    served.write_bytes(bad)
+    monkeypatch.setattr(learned, "DISK_URLS", (served.as_uri(),))
+    with pytest.raises(RuntimeError, match="SHA-256 differs"):
         learned.disk_weights()
     assert not marker.exists()
-    assert path.read_bytes() == before
+    assert cache.read_bytes() == bad
+
+
+def test_stalled_server_falls_back_to_the_next_url(tmp_path, monkeypatch, cache):
+    good = tmp_path / "good.pth"
+    torch.save({"extractor": {"w": torch.arange(3)}}, good)
+    with socket.create_server(("127.0.0.1", 0)) as stalled:  # accepts, never answers
+        url = f"http://127.0.0.1:{stalled.getsockname()[1]}/{learned.DISK_FILE}"
+        monkeypatch.setattr(learned, "DISK_URLS", (url, good.as_uri()))
+        monkeypatch.setattr(learned, "DOWNLOAD_TIMEOUT", 0.2)
+        monkeypatch.setattr(learned, "DISK_SHA256", hashlib.sha256(good.read_bytes()).hexdigest())
+        weights = learned.disk_weights()
+    assert torch.equal(weights["w"], torch.arange(3))
+    assert [p.name for p in cache.parent.iterdir()] == [learned.DISK_FILE]  # no leftovers
+    assert cache.read_bytes() == good.read_bytes()

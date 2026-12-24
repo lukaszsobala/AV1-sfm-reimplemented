@@ -46,7 +46,11 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import http.client
 import io
+import os
+import tempfile
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -57,6 +61,8 @@ import numpy as np
 from .devices import check_xpu_driver, import_torch
 
 if TYPE_CHECKING:  # PyTorch and kornia are optional
+    from collections.abc import Callable
+
     import torch
     from kornia.feature.lightglue import MatchAssignment, TransformerLayer
 
@@ -69,6 +75,7 @@ DISK_URLS = (
     f"https://huggingface.co/kornia/disk/resolve/main/{DISK_FILE}",
     f"https://raw.githubusercontent.com/cvlab-epfl/disk/master/{DISK_FILE}",
 )
+DOWNLOAD_TIMEOUT = 30.0  # seconds a connection or read may stall (kornia's default)
 
 
 @dataclass
@@ -79,6 +86,26 @@ class Features:
 
     def colmap_keypoints(self) -> np.ndarray:
         return np.ascontiguousarray(self.keypoints.cpu().numpy() + 0.5, np.float32)
+
+
+def _download_disk_weights(known: Callable[[bytes], bool]) -> bytes:
+    """The first download from `DISK_URLS` that is the `known` file (4 MB).
+
+    Not torch.hub.download_url_to_file: it has no timeout, so a server that
+    stops responding would block it for good.
+    """
+    errors = []
+    for url in DISK_URLS:
+        try:
+            with urllib.request.urlopen(url, timeout=DOWNLOAD_TIMEOUT) as response:
+                data = response.read()
+        except (OSError, http.client.HTTPException) as e:  # includes timeouts
+            errors.append(f"{url}: {e}")
+            continue
+        if known(data):
+            return data
+        errors.append(f"{url}: unexpected file (SHA-256 differs)")
+    raise RuntimeError("could not get DISK's weights:\n" + "\n".join(errors))
 
 
 def disk_weights() -> dict[str, torch.Tensor]:
@@ -92,22 +119,16 @@ def disk_weights() -> dict[str, torch.Tensor]:
     torch = import_torch()
     path = Path(torch.hub.get_dir()) / "checkpoints" / DISK_FILE
 
-    def cached() -> bytes | None:
-        data = path.read_bytes() if path.is_file() else b""
-        return data if hashlib.sha256(data).hexdigest() == DISK_SHA256 else None
+    def known(data: bytes) -> bool:
+        return hashlib.sha256(data).hexdigest() == DISK_SHA256
 
-    data, errors = cached(), []
-    for url in DISK_URLS:
-        if data is not None:
-            break
+    data = path.read_bytes() if path.is_file() else b""
+    if not known(data):
+        data = _download_disk_weights(known)
         path.parent.mkdir(parents=True, exist_ok=True)
-        try:  # replaces `path` only if the hash matches
-            torch.hub.download_url_to_file(url, str(path), hash_prefix=DISK_SHA256, progress=False)
-        except (OSError, RuntimeError) as e:  # network, wrong hash
-            errors.append(f"{url}: {e}")
-        data = cached()
-    if data is None:
-        raise RuntimeError("could not get DISK's weights:\n" + "\n".join(errors))
+        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:  # never a partial `path`
+            (Path(tmp) / DISK_FILE).write_bytes(data)
+            os.replace(Path(tmp) / DISK_FILE, path)
     return torch.load(io.BytesIO(data), map_location="cpu", weights_only=False)["extractor"]
 
 
