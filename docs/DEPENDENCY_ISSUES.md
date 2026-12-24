@@ -21,6 +21,7 @@ results in ways that are easy to miss, follow them.
 | 12 | SVT-AV1 2.x (Ubuntu 26.04) | Rejects odd frame sizes in 4:2:0 | limitation | One repeated column / row of padding |
 | 13 | pycolmap 4.2.1 wheel | "BLAS : Bad memory unallocation!" at interpreter exit | nuisance | None needed; results and exit status unaffected |
 | 14 | kornia 0.8.3 | DISK drops an image's weakest keypoint when it has no more maxima than the keypoint limit | bug, fixed in 0.9 | Use kornia 0.9 or newer; older results have one keypoint fewer on such images |
+| 15 | kornia 0.9.2 with PyTorch 2.16 | `DISK.from_pretrained` fails: the weights are in a checkpoint format that PyTorch no longer loads safely | incompatibility | Own loader, which checks the file's SHA-256 |
 
 ## Intel GPU compute runtime (PyTorch XPU)
 
@@ -196,6 +197,29 @@ limit only when there are more than n maxima. On KITTI 00 (117 frames,
 n = 5000), 106 images gained exactly that one keypoint and kept every other
 one; the sequential reconstruction went from 44,202 to 44,271 points
 (0.893 → 0.896 px, 117/117 registered), within run-to-run variation.
+
+### 15. DISK's weights do not load with PyTorch 2.16
+
+kornia loads weights with `torch.load(..., weights_only=True)`. DISK's
+`depth-save.pth` is in the checkpoint format from before PyTorch 1.6, which
+PyTorch 2.15 still accepts in that mode and 2.16 refuses:
+
+```
+UnpicklingError: Cannot use ``weights_only=True`` with a checkpoint that is not in the zipfile format
+```
+
+Both of kornia's sources (Hugging Face and the DISK repository) serve the same
+file, so `DISK.from_pretrained("depth")` fails with either.
+
+**Workaround:** `av1sfm.learned.disk_weights` loads the file with
+`weights_only=False`. Because that can run code contained in the file, it
+first checks the file's SHA-256 (`9c2ee4de…c07abe`) and unpickles nothing else.
+A fix upstream would be to publish the weights re-saved with a current
+`torch.save`.
+
+With PyTorch 2.16.0 the results are those of 2.15.0: on KITTI 00 frames 0 and
+1, the same 5,000 DISK keypoints per image and the same LightGlue matches, on
+the CPU (3,967) and on the Lunar Lake GPU (3,969).
 
 ## COLMAP / pycolmap 4.2.1
 

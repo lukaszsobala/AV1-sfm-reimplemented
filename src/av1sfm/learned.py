@@ -45,6 +45,8 @@ modifications, licensed under the AGPL (see LICENSE).
 from __future__ import annotations
 
 import functools
+import hashlib
+import io
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -60,6 +62,14 @@ if TYPE_CHECKING:  # PyTorch and kornia are optional
 
 MAX_KEYPOINTS = 5000
 
+# DISK's `depth` weights, as kornia downloads them (same file at both URLs).
+DISK_FILE = "depth-save.pth"
+DISK_SHA256 = "9c2ee4ded238892dfa51569941372601e35e4a74aa6f84ea80053d2ab1c07abe"
+DISK_URLS = (
+    f"https://huggingface.co/kornia/disk/resolve/main/{DISK_FILE}",
+    f"https://raw.githubusercontent.com/cvlab-epfl/disk/master/{DISK_FILE}",
+)
+
 
 @dataclass
 class Features:
@@ -69,6 +79,36 @@ class Features:
 
     def colmap_keypoints(self) -> np.ndarray:
         return np.ascontiguousarray(self.keypoints.cpu().numpy() + 0.5, np.float32)
+
+
+def disk_weights() -> dict[str, torch.Tensor]:
+    """DISK's `depth` weights (on the CPU), from PyTorch's hub cache or downloaded.
+
+    The file is in the checkpoint format from before PyTorch 1.6, which
+    PyTorch 2.16 loads only with `weights_only=False`. That can run code from
+    the file, so exactly the bytes with the known SHA-256 are unpickled and
+    nothing else (docs/DEPENDENCY_ISSUES.md, 15).
+    """
+    torch = import_torch()
+    path = Path(torch.hub.get_dir()) / "checkpoints" / DISK_FILE
+
+    def cached() -> bytes | None:
+        data = path.read_bytes() if path.is_file() else b""
+        return data if hashlib.sha256(data).hexdigest() == DISK_SHA256 else None
+
+    data, errors = cached(), []
+    for url in DISK_URLS:
+        if data is not None:
+            break
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:  # replaces `path` only if the hash matches
+            torch.hub.download_url_to_file(url, str(path), hash_prefix=DISK_SHA256, progress=False)
+        except (OSError, RuntimeError) as e:  # network, wrong hash
+            errors.append(f"{url}: {e}")
+        data = cached()
+    if data is None:
+        raise RuntimeError("could not get DISK's weights:\n" + "\n".join(errors))
+    return torch.load(io.BytesIO(data), map_location="cpu", weights_only=False)["extractor"]
 
 
 class DiskLightGlue:
@@ -104,7 +144,8 @@ class DiskLightGlue:
         # kornia's pruning_min_kpts: -1 (always) on the CPU, 1536 with flash
         # (float16) attention on CUDA, else 1024.
         self.prune_min_keypoints = -1 if not gpu else 1536 if self.half_attention else 1024
-        self.disk = DISK.from_pretrained("depth", device=device).eval()
+        self.disk = DISK().to(device).eval()  # as DISK.from_pretrained("depth")
+        self.disk.load_state_dict(disk_weights())
         self.lightglue = LightGlue("disk").to(device).eval()
         for layer in cast("list[TransformerLayer]", self.lightglue.transformers):
             layer.self_attn.inner_attn.forward = self.attention
