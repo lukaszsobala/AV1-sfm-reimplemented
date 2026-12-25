@@ -21,7 +21,7 @@ results in ways that are easy to miss, follow them.
 | 12 | SVT-AV1 2.x (Ubuntu 26.04) | Rejects odd frame sizes in 4:2:0 | limitation | One repeated column / row of padding |
 | 13 | pycolmap 4.2.1 wheel | "BLAS : Bad memory unallocation!" at interpreter exit | nuisance | None needed; results and exit status unaffected |
 | 14 | kornia 0.8.3 | DISK drops an image's weakest keypoint when it has no more maxima than the keypoint limit | bug, fixed in 0.9 | Use kornia 0.9 or newer; older results have one keypoint fewer on such images |
-| 15 | kornia 0.9.2 with PyTorch 2.16 | `DISK.from_pretrained` fails: the weights are in a checkpoint format that PyTorch no longer loads safely | incompatibility | Own loader, which checks the file's SHA-256 |
+| 15 | kornia 0.9.2 with PyTorch 2.16 | `DISK.from_pretrained` fails: the weights are in a checkpoint format that PyTorch no longer loads safely | incompatibility, fixed in kornia after 0.9.2 | Own loader, which checks the file's SHA-256, until the next kornia release |
 
 ## Intel GPU compute runtime (PyTorch XPU)
 
@@ -214,9 +214,13 @@ file, so `DISK.from_pretrained("depth")` fails with either.
 **Workaround:** `av1sfm.learned.disk_weights` loads the file with
 `weights_only=False`. Because that can run code contained in the file, it
 first checks the file's SHA-256 (`9c2ee4de…c07abe`) and unpickles nothing else.
-The same problem affects other kornia models; it is reported upstream as
-[kornia #7127](https://github.com/kornia/kornia/issues/7127), which proposes
-publishing the weights re-saved with a current `torch.save`.
+
+**Upstream:** the same problem affected other kornia models
+([kornia #7127](https://github.com/kornia/kornia/issues/7127)). It was fixed
+on 2026-12-25 by [kornia #7147](https://github.com/kornia/kornia/pull/7147),
+which downloads safetensors copies of the weights instead. The fix is not in
+kornia 0.9.2. Once a release contains it, av1sfm can require that release, go
+back to `DISK.from_pretrained("depth")` and drop `disk_weights`.
 
 With PyTorch 2.16.0 the results are those of 2.15.0: on KITTI 00 frames 0 and
 1, the same 5,000 DISK keypoints per image and the same LightGlue matches, on
