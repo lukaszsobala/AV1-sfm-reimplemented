@@ -247,6 +247,13 @@ recovered from the bad pair in all 5 complete runs to 117/117 images (one with
 the table's settings: 44,223 points, 0.890 px, f = 704.9), and QSV and libaom
 as in the table (one run each, f = 701.3 and 694.2). libaom also started from
 frames 12 and 13. Runs with fixed intrinsics are not affected: none collapsed.
+
+The retry costs no time when the first model takes all images: Gerrard Hall
+(COLMAP's database, 100/100 images, 34 s) and Person Hall (330/330, 187 s) gave
+the same models in the same time with and without it. When some images do not
+connect, COLMAP also tries those: three separate stretches of KITTI (25, 15 and
+6 frames) took 16 s instead of 11 s and gave a second model of 15 images.
+
 Sources: `results/lunar-lake/map_refine_retry_*.json`.
 
 ## Speed: where the time goes and the mapper defaults (Lunar Lake, Performance profile)

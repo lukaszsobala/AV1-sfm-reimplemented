@@ -25,7 +25,6 @@ The same mapper settings are used for every matching method:
 
 from __future__ import annotations
 
-import tempfile
 from pathlib import Path
 from typing import Literal
 
@@ -131,18 +130,15 @@ def _largest_first(
 ) -> dict[int, pycolmap.Reconstruction]:
     """Renumber the models and their folders by registered images, so that 0 is
     the reconstruction and not, say, a failed first attempt with two images.
-    COLMAP's folders stay in place until all the new ones are written."""
-    ordered = sorted(recs.values(), key=lambda r: r.num_reg_images(), reverse=True)
-    if ordered == list(recs.values()):
+    The folders are only renamed: an interruption cannot lose a model."""
+    order = sorted(recs, key=lambda i: recs[i].num_reg_images(), reverse=True)
+    if order == list(recs):
         return recs
-    with tempfile.TemporaryDirectory(dir=out_dir) as tmp:
-        for i, rec in enumerate(ordered):
-            (Path(tmp) / f"new{i}").mkdir()
-            rec.write(Path(tmp) / f"new{i}")
-        for i in range(len(ordered)):
-            (out_dir / str(i)).rename(Path(tmp) / f"old{i}")
-            (Path(tmp) / f"new{i}").rename(out_dir / str(i))
-    return dict(enumerate(ordered))
+    for i in recs:
+        (out_dir / str(i)).rename(out_dir / f"unsorted-{i}")
+    for new, old in enumerate(order):
+        (out_dir / f"unsorted-{old}").rename(out_dir / str(new))
+    return {new: recs[old] for new, old in enumerate(order)}
 
 
 def largest_model(recs: dict[int, pycolmap.Reconstruction]) -> tuple[int, pycolmap.Reconstruction]:

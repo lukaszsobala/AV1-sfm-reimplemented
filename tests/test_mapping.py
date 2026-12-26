@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import shutil
+from pathlib import Path
+
 import pycolmap
 import pytest
 
@@ -39,27 +42,26 @@ def test_the_largest_model_is_written_first(tmp_path, monkeypatch, sizes):
         assert pycolmap.Reconstruction(tmp_path / str(i)).num_reg_images() == n
 
 
-def test_a_failed_write_keeps_the_models(tmp_path, monkeypatch):
-    class Unwritable:
-        def __init__(self, num_images):
-            self.num_images = num_images
+def test_an_interrupted_reordering_keeps_the_models(tmp_path, monkeypatch):
+    models = {i: model(n) for i, n in enumerate((2, 5, 9))}
+    for i, rec in models.items():
+        (tmp_path / str(i)).mkdir()
+        rec.write(tmp_path / str(i))
+    rename = Path.rename
 
-        def num_reg_images(self):
-            return self.num_images
+    for fail_at in range(6):  # three renames away, three back
+        out = tmp_path.parent / f"{tmp_path.name}-{fail_at}"
+        shutil.copytree(tmp_path, out)
+        calls = []
 
-        def write(self, _path):
-            raise OSError("disk full")
+        def interrupted(self, target, calls=calls, fail_at=fail_at):
+            calls.append(target)
+            if len(calls) > fail_at:
+                raise KeyboardInterrupt
+            return rename(self, target)
 
-    def mapper(_database, _images, out_dir, _options):
-        for i in (0, 1):
-            (out_dir / str(i)).mkdir()
-            (out_dir / str(i) / "model").write_text(f"model {i}")
-        return {0: Unwritable(2), 1: Unwritable(9)}
-
-    monkeypatch.setattr(pycolmap, "incremental_mapping", mapper)
-    with pytest.raises(OSError, match="disk full"):
-        mapping.run_mapper("db", "images", tmp_path)
-    assert {p.name: (p / "model").read_text() for p in tmp_path.iterdir()} == {
-        "0": "model 0",
-        "1": "model 1",
-    }
+        with monkeypatch.context() as m, pytest.raises(KeyboardInterrupt):
+            m.setattr(Path, "rename", interrupted)
+            mapping._largest_first(dict(models), out)
+        sizes = [pycolmap.Reconstruction(p).num_reg_images() for p in out.iterdir()]
+        assert sorted(sizes) == [2, 5, 9]

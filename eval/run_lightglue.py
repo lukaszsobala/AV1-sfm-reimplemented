@@ -46,19 +46,19 @@ def main() -> None:
     device = pick_device(a.device)
     params = tuple(float(v) for v in a.camera_params.split(",")) if a.camera_params else None
     images = list_images(a.image_dir)
-    model = DiskLightGlue(  # not timed: one-off load / download; may fail,
-        # so it comes before the old database is replaced
+    # Loading and warm-up may fail, so they come before an old database is replaced.
+    model = DiskLightGlue(  # not timed: one-off load / download
         device,
         a.max_keypoints,
         mixed_precision=False if a.fp32 else None,
         prune=not a.no_pruning,
     )
-    ids = create_database(
-        a.database, a.image_dir, [p.name for p in images], CameraSpec(a.camera_model, params)
-    )
     if device.type != "cpu":  # not timed: first-call kernel compilation on GPUs
         f = model.extract(images[0])
         model.match(f, f)
+    ids = create_database(
+        a.database, a.image_dir, [p.name for p in images], CameraSpec(a.camera_model, params)
+    )
 
     timer = Timer()
     features = {}
@@ -91,7 +91,9 @@ def main() -> None:
             "device": device_name(device),
             "precision": "mixed" if model.mixed_precision else "float32",
             "pruning": model.prune,
-            "pruning_min_keypoints": model.lightglue.pruning_min_kpts(device),
+            "pruning_min_keypoints": model.lightglue.pruning_min_kpts(device)
+            if model.prune
+            else None,
             "camera": [a.camera_model, a.camera_params],
         },
         "timings": timer.asdict(),

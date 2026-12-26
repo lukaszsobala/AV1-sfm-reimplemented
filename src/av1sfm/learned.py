@@ -11,8 +11,8 @@ threshold (0.1). Weights are downloaded on first use into PyTorch's hub cache.
 LightGlue is kornia's own, with its early stopping and point pruning (kornia's
 defaults: depth confidence 0.95, width confidence 0.99). On a GPU it runs in
 mixed precision (kornia's `mp=True`: PyTorch's autocast, mostly float16) and
-prunes an image above 1536 keypoints on Intel and CUDA GPUs; on the CPU it runs
-in float32 and always prunes. kornia 0.9.2 has no pruning threshold for device
+prunes an image above 1536 keypoints on Intel and CUDA GPUs, and always on
+Apple's MPS; on the CPU it runs in float32 and always prunes. kornia 0.9.2 has no pruning threshold for device
 types other than CPU, MPS and CUDA and raises a KeyError on an Intel GPU, so
 `pruning_thresholds` adds one (docs/DEPENDENCY_ISSUES.md, entry 3).
 
