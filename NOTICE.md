@@ -10,7 +10,6 @@ below. Every licence listed allows use in an AGPL-3.0 work.
 | Material | Where | Licence | Notes |
 |---|---|---|---|
 | Motion-vector extraction layer from [sigmedia/AV1-Optical-Flow](https://github.com/sigmedia/AV1-Optical-Flow) (© 2026 Sigmedia.tv / Julien Zouein) | `src/av1sfm/_vendor/`, `third_party/av1of/` | AGPL-3.0 | Upstream states version 3.0 without "or later", so these files are AGPL-3.0 only. One file is modified, with a dated notice. Details: [third_party/av1of/NOTICE.md](third_party/av1of/NOTICE.md). |
-| Code adapted from kornia's LightGlue (© 2018 Kornia Team), itself a port of [cvg/LightGlue](https://github.com/cvg/LightGlue) (© 2023 ETH Zurich) | Marked functions in `src/av1sfm/learned.py` | Apache-2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)) | The file's docstring lists the adapted functions and the changes made. Apache-2.0 code may be included in an AGPL-3.0 work. |
 | Python port of COLMAP's brute-force matching loop (© ETH Zurich and UNC Chapel Hill) | `colmap_one_way` in `tests/test_sift_exact.py` | BSD-3-Clause ([LICENSES/BSD-3-Clause-COLMAP.txt](LICENSES/BSD-3-Clause-COLMAP.txt)) | Used only as a test reference. |
 | Patch to dav1d (from AV1-Optical-Flow) | `third_party/av1of/dav1d-inspection.patch` | AGPL-3.0; dav1d itself is BSD-2-Clause | `setup.sh` downloads dav1d and applies the patch locally. |
 

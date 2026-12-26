@@ -171,7 +171,7 @@ and shows only the finished lines. The MV matcher on KITTI frames 0–39 (a
 | `images/` | video input: its frames, `000000.png` …, one per frame of the stream (replaced on every run). An image folder is used where it is. |
 | `clip.ivf` | MV matcher: the AV1 stream, copied from an AV1 video or encoded from the frames. |
 | `database.db` | COLMAP database: keypoints, raw matches, two-view geometries. |
-| `sparse/0/` | the reconstruction (cameras, images, points3D) in COLMAP's format; open it in the COLMAP GUI (File → Import model). If the images do not connect into one model, the others are `sparse/1/` …, and `reconstruct.json` names the largest. |
+| `sparse/0/` | the reconstruction (cameras, images, points3D) in COLMAP's format; open it in the COLMAP GUI (File → Import model). This is the largest model. If the images do not connect into one, or a first attempt failed, the others are `sparse/1/` … |
 | `points.ply` | coloured point cloud of the largest model (MeshLab, CloudCompare, Blender). |
 | `dataset/` | with `--export-dataset`: the undistorted workspace for OpenMVS or Brush ([Viewing and using a reconstruction](#viewing-and-using-a-reconstruction)). |
 | `reconstruct.log` | the messages of COLMAP, FFmpeg and dav1d (not written with `--verbose`). |
@@ -360,8 +360,8 @@ GPU, then CUDA, then the CPU):
 - **DISK + LightGlue**, `eval/run_lightglue.py`
   ([`av1sfm/learned.py`](../src/av1sfm/learned.py)): the learned baseline of the
   paper's Table I, using kornia's ports of both networks with their defaults
-  (early stopping, point pruning; float16 attention on a GPU, as kornia does
-  on CUDA). Everything runs on the GPU. `--fp32-attention` and
+  (early stopping, point pruning), except that on a GPU LightGlue runs in
+  mixed precision (`mp=True`). Everything runs on the GPU. `--fp32` and
   `--no-pruning` select slower variants. On Intel GPUs it needs compute
   runtime 26.31.39395 or newer
   ([Intel Lunar Lake / Arc](#intel-lunar-lake--arc-on-ubuntu-2604)) and
@@ -382,14 +382,14 @@ unchanged. Install into the active virtualenv:
 # runtime (intel-opencl-icd, libze-intel-gpu1 >= 26.31.39395, see above) and
 # brings its own oneAPI runtime libraries; the oneAPI toolkit is not needed.
 uv pip install torch --index-url https://download.pytorch.org/whl/xpu
-uv pip install kornia
+uv pip install "kornia>=0.9.2"
 python -c "import torch; print(torch.xpu.is_available(), torch.xpu.get_device_name())"
 
 RUN= TORCH=1 ONLY="sift_seq_exact disk_seq" SETS=117 bash eval/run_kitti.sh
 ```
 
 Install torch before kornia; otherwise kornia pulls PyTorch's default (CUDA)
-build from PyPI. On NVIDIA, `uv pip install torch kornia` is enough. Don't run
+build from PyPI. On NVIDIA, `uv pip install torch "kornia>=0.9.2"` is enough. Don't run
 `uv sync` afterwards: it removes packages that are not in `uv.lock`. The DISK
 (`depth`) and LightGlue (`disk_lightglue`) weights are downloaded from GitHub
 on first use into `~/.cache/torch/hub`. `TORCH=1` adds `sift_seq_exact`,
