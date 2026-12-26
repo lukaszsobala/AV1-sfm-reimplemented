@@ -131,8 +131,8 @@ softmax; the minimal reproduction separated the two.
 **Former workarounds** (until 2026-10-04): the dual softmax was written as
 `x - logsumexp(x)`, with reductions over the last dimension of contiguous
 tensors. Attention ran through `scaled_dot_product_attention`, which is
-mathematically identical; kornia 0.9 does the same on every device (problem 4). Exact SIFT matching uses neither operation, and every selected
-product is re-checked in integer arithmetic on each run.
+mathematically identical; kornia 0.9 does the same on every device (problem 4).
+Exact SIFT matching uses neither operation, and every selected product is re-checked in integer arithmetic on each run.
 
 With these workarounds and the one for bug 1, DISK + LightGlue on the Intel
 GPU gave the same matches as on the CPU (3,969 of 3,969 on a KITTI pair in
@@ -158,8 +158,8 @@ LightGlue("disk").pruning_min_kpts(torch.device("xpu"))  # KeyError: 'xpu'
 kornia 0.9.2 still has this bug.
 
 **Workaround:** `DiskLightGlue` adds an entry for the device type to its
-model's `pruning_keypoint_thresholds` (`pruning_thresholds`), with CUDA's values: 1536 keypoints in
-mixed precision, else 1024. A default for unlisted device types is proposed
+model's `pruning_keypoint_thresholds` (`pruning_thresholds`), with CUDA's
+values: 1536 keypoints in mixed precision, else 1024. A default for unlisted device types is proposed
 upstream in [kornia #7164](https://github.com/kornia/kornia/pull/7164). Until
 2026-12-26 av1sfm ran kornia's layers in a forward pass of its own.
 
@@ -179,8 +179,7 @@ float16 on CUDA.
 puts the whole network under PyTorch's autocast (float16 on Intel GPUs), not
 only the attention. This needs kornia 0.9.2 or newer (the tested version;
 0.8.3 ignores `mp` outside CUDA), and `DiskLightGlue` refuses older ones. Until
-2026-12-26 it ran float16 attention in a forward pass
-of its own, which was slower: 212 s against 136 s for matching and verification
+2026-12-26 it ran float16 attention in a forward pass of its own, which was slower: 212 s against 136 s for matching and verification
 on 117 KITTI frames ([RESULTS.md](RESULTS.md)). Float32 without pruning had
 taken 1,037 s, with practically the same matches and reconstruction.
 
