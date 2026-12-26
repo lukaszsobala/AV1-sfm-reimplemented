@@ -1,4 +1,4 @@
-"""Loading DISK's weights (av1sfm.learned.disk_weights)."""
+"""DISK + LightGlue (av1sfm.learned): matching, and loading DISK's weights."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import pickle
 import socket
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -77,3 +78,25 @@ def test_stalled_server_falls_back_to_the_next_url(tmp_path, monkeypatch, cache)
     assert torch.equal(weights["w"], torch.arange(3))
     assert [p.name for p in cache.parent.iterdir()] == [learned.DISK_FILE]  # no leftovers
     assert cache.read_bytes() == good.read_bytes()
+
+
+@pytest.mark.parametrize("prune", [True, False])
+@pytest.mark.parametrize("name", ["cpu", "xpu", "cuda"])
+def test_an_image_matches_itself(weights, name, prune):
+    """On an Intel GPU this needs the pruning threshold that kornia 0.9.2 lacks."""
+    if name != "cpu" and not getattr(torch, name).is_available():
+        pytest.skip(f"no {name} device")
+    if not list((Path(torch.hub.get_dir()) / "checkpoints").glob("disk_lightglue*")):
+        pytest.skip("LightGlue's weights are not cached")
+    model = learned.DiskLightGlue(torch.device(name), max_keypoints=256, prune=prune)
+    assert model.mixed_precision == (name != "cpu")
+    keypoints = torch.rand(200, 2, generator=torch.Generator().manual_seed(0)) * 300
+    descriptors = torch.randn(200, 128, generator=torch.Generator().manual_seed(1))
+    descriptors = torch.nn.functional.normalize(descriptors, dim=-1)
+    f = learned.Features(keypoints.to(name), descriptors.to(name), (320, 300))
+    matches = model.match(f, f)
+    assert matches.dtype == np.uint32
+    assert len(matches) > 150
+    assert (matches[:, 0] == matches[:, 1]).all()
+    empty = learned.Features(f.keypoints[:0], f.descriptors[:0], f.size)
+    assert model.match(f, empty).shape == (0, 2)

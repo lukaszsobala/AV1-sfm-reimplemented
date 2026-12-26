@@ -360,8 +360,8 @@ GPU, then CUDA, then the CPU):
 - **DISK + LightGlue**, `eval/run_lightglue.py`
   ([`av1sfm/learned.py`](../src/av1sfm/learned.py)): the learned baseline of the
   paper's Table I, using kornia's ports of both networks with their defaults
-  (early stopping, point pruning; float16 attention on a GPU, as kornia does
-  on CUDA). Everything runs on the GPU. `--fp32-attention` and
+  (early stopping, point pruning), except that on a GPU LightGlue runs in
+  mixed precision (`mp=True`). Everything runs on the GPU. `--fp32` and
   `--no-pruning` select slower variants. On Intel GPUs it needs compute
   runtime 26.31.39395 or newer
   ([Intel Lunar Lake / Arc](#intel-lunar-lake--arc-on-ubuntu-2604)) and

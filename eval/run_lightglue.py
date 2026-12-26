@@ -35,7 +35,7 @@ def main() -> None:
     ap.add_argument("--max-keypoints", type=int, default=MAX_KEYPOINTS)
     ap.add_argument("--device", choices=DEVICES, default="auto")
     ap.add_argument(
-        "--fp32-attention", action="store_true", help="GPU: attention in float32, not float16"
+        "--fp32", action="store_true", help="GPU: LightGlue in float32, not mixed precision"
     )
     ap.add_argument("--no-pruning", action="store_true", help="disable LightGlue's point pruning")
     ap.add_argument("--camera-model", default="SIMPLE_RADIAL")
@@ -52,7 +52,7 @@ def main() -> None:
     model = DiskLightGlue(  # not timed: one-off load / download
         device,
         a.max_keypoints,
-        half_attention=False if a.fp32_attention else None,
+        mixed_precision=False if a.fp32 else None,
         prune=not a.no_pruning,
     )
     if device.type != "cpu":  # not timed: first-call kernel compilation on GPUs
@@ -88,9 +88,9 @@ def main() -> None:
             "max_keypoints": a.max_keypoints,
             "overlap": a.overlap,
             "device": device_name(device),
-            "attention": "float16" if model.half_attention else "float32",
+            "precision": "mixed" if model.mixed_precision else "float32",
             "pruning": model.prune,
-            "pruning_min_keypoints": model.prune_min_keypoints,
+            "pruning_min_keypoints": model.lightglue.pruning_min_kpts(device),
             "camera": [a.camera_model, a.camera_params],
         },
         "timings": timer.asdict(),

@@ -88,7 +88,7 @@ residential area, 1241×376 pixels), on an Intel Lunar Lake laptop. Every method
 | SIFT, sequential matching | 22 s | 34,000 | 0.38 px |
 | SIFT, exhaustive matching | 95 s | 37,000 | 0.39 px |
 | SIFT, exact matching on the GPU | 24 s | 35,000 | 0.38 px |
-| DISK + LightGlue on the GPU | 191 s | 44,000 | 0.89 px |
+| DISK + LightGlue on the GPU | 157 s | 44,000 | 0.89 px |
 
 - **Density.** Motion vectors give 3–6× more 3D points than SIFT, the
   paper's main qualitative result. Each 3D point is also seen in more images
@@ -104,7 +104,7 @@ residential area, 1241×376 pixels), on an Intel Lunar Lake laptop. Every method
   vectors without the geometric check cuts matching from 189 s to 20 s with
   the same reconstruction (cloud measurement). Against the learned
   DISK + LightGlue baseline on the same GPU, the hardware-encoder route reaches
-  its matches 6× sooner (34 s against 191 s). Compared with SIFT, motion
+  its matches 4.6× sooner (34 s against 157 s). Compared with SIFT, motion
   vectors buy density first, and speed only where verification can be skipped.
 - **Video versus photo collections.** On Gerrard Hall and Person Hall, photo
   collections with large jumps between shots, motion-vector matches are much
@@ -162,8 +162,7 @@ reconstruction.
 
 av1sfm's own code is AGPL-3.0-or-later (see [LICENSE](LICENSE)). The
 motion-vector extraction layer is vendored from sigmedia/AV1-Optical-Flow
-(AGPL-3.0, © 2026 Sigmedia.tv / Julien Zouein); parts of the DISK + LightGlue
-baseline are adapted from kornia and LightGlue (Apache-2.0); and one test
+(AGPL-3.0, © 2026 Sigmedia.tv / Julien Zouein), and one test
 contains a port of a COLMAP function (BSD-3-Clause). Together, the repository
 can be distributed under AGPL-3.0. [NOTICE.md](NOTICE.md) lists all
 third-party material, the licences of the dependencies and model weights, and

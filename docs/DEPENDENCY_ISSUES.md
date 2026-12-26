@@ -9,8 +9,8 @@ results in ways that are easy to miss, follow them.
 |---|---|---|---|---|
 | 1 | Intel GPU compute runtime 26.05.37020 | `nonzero` and boolean-mask indexing on large tensors return too few elements | bug, fixed in 26.31.39395 | Requires 26.31.39395 or newer |
 | 2 | Intel GPU compute runtime 26.05.37020 | `softmax` and `log_softmax` over more than 4096 elements are wrong | bug, fixed in 26.31.39395 | Requires 26.31.39395 or newer |
-| 3 | kornia 0.8.3, 0.9.2 | `LightGlue` raises `KeyError: 'xpu'` on any device but CPU, MPS and CUDA | bug | Own forward pass over kornia's layers |
-| 4 | kornia 0.8.3 (0.9: float16 only) | LightGlue's fast attention path is CUDA-only | limitation | Same kernels on every device |
+| 3 | kornia 0.8.3, 0.9.2 | `LightGlue` raises `KeyError: 'xpu'` on any device but CPU, MPS and CUDA | bug | Own threshold for such devices |
+| 4 | kornia 0.8.3 (0.9: float16 only) | LightGlue's fast attention path is CUDA-only | limitation | Mixed precision (`mp=True`) on any GPU |
 | 5 | kornia 0.8.3 | `LightGlue` prints to stdout | nuisance, fixed in 0.9 | Statistics written to a file |
 | 6 | COLMAP 4.2.1 | Default SIFT matcher is approximate; result depends on thread count and run | behaviour | GPU exact matcher; documented |
 | 7 | COLMAP 4.2.1 | Geometric verification is not deterministically seeded | behaviour | Documented |
@@ -130,9 +130,8 @@ softmax; the minimal reproduction separated the two.
 
 **Former workarounds** (until 2026-10-04): the dual softmax was written as
 `x - logsumexp(x)`, with reductions over the last dimension of contiguous
-tensors. Attention runs through `scaled_dot_product_attention`
-(`cross_block_forward`), which is mathematically identical and still used,
-for problem 4. Exact SIFT matching uses neither operation, and every selected
+tensors. Attention ran through `scaled_dot_product_attention`, which is
+mathematically identical; kornia 0.9 does the same on every device (problem 4). Exact SIFT matching uses neither operation, and every selected
 product is re-checked in integer arithmetic on each run.
 
 With these workarounds and the one for bug 1, DISK + LightGlue on the Intel
@@ -158,11 +157,11 @@ LightGlue("disk").pruning_min_kpts(torch.device("xpu"))  # KeyError: 'xpu'
 
 kornia 0.9.2 still has this bug.
 
-**Workaround:** `DiskLightGlue.match` runs kornia's layers in the order of its
-forward pass, with the same early stopping and pruning. On a GPU it uses
-CUDA's thresholds: 1536 keypoints with float16 attention, else 1024. On the
-CPU it gives the same matches as kornia's own forward pass. A fix upstream
-would be a default for unknown device types.
+**Workaround:** `DiskLightGlue` adds an entry for the device type to its
+model's `pruning_keypoint_thresholds`, with CUDA's values: 1536 keypoints in
+mixed precision, else 1024. A default for unlisted device types is proposed
+upstream in [kornia #7164](https://github.com/kornia/kornia/pull/7164). Until
+2026-12-26 av1sfm ran kornia's layers in a forward pass of its own.
 
 ### 4. Fast attention only on CUDA
 
@@ -176,11 +175,12 @@ triggered bug 2. kornia 0.9 runs cross-attention through
 `scaled_dot_product_attention` on every device as well, but still only in
 float16 on CUDA.
 
-**What av1sfm does:** the same attention kernels on every device, float16 on
-any GPU. On the Lunar Lake GPU, float16 attention with pruning took 166 ms per
-pair against 923 ms in float32 without pruning, and gave the same matches as
-the CPU (2,666 of 2,666). On all 117 KITTI frames, matching took 173 s instead
-of 1,037 s, with practically the same matches and reconstruction.
+**What av1sfm does:** on a GPU it runs kornia's LightGlue with `mp=True`, which
+puts the whole network under PyTorch's autocast (float16 on Intel GPUs), not
+only the attention. Until 2026-12-26 it ran float16 attention in a forward pass
+of its own, which was slower: 212 s against 136 s for matching and verification
+on 117 KITTI frames ([RESULTS.md](RESULTS.md)). Float32 without pruning had
+taken 1,037 s, with practically the same matches and reconstruction.
 
 ### 5. `LightGlue` prints to stdout
 

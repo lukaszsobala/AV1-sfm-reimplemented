@@ -168,6 +168,26 @@ unchanged:
   (earlier code 170.5 and 193.2 s). Matching is bound by LightGlue on the GPU
   and takes the same time as in the "Balanced" run of the table.
 
+**LightGlue in mixed precision (2026-12-26).** The tables' DISK + LightGlue rows
+were measured with float16 attention in av1sfm's own forward pass. It now runs
+kornia's LightGlue with `mp=True`. Both versions on the same day ("Balanced",
+PyTorch 2.16.0 XPU, kornia 0.9.2, COLMAP 4.2.1), intrinsics fixed, mapper
+defaults, mapper run twice:
+
+| LightGlue | Extraction (s) | Matching and verification (s) | Raw matches / img | Registered | 3D points | Reproj. error (px) | ATE RMSE (m) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Float16 attention (before) | 18.1 | 211.7 | 47,787 | 117/117 | 44,340 / 44,325 | 0.894 / 0.896 | 0.186 / 0.189 |
+| Mixed precision (now) | 20.2 | 136.3 | 47,785 | 117/117 | 44,323 / 44,322 | 0.895 / 0.894 | 0.194 / 0.194 |
+
+The two share 99.7 % of their raw matches. The trajectory error is 2–5 %
+higher, within what other small changes to the optimisation cause (see "Mapper
+defaults" below). The earlier code took 173 s for matching in October; what
+made it slower since was not investigated. With COLMAP's intrinsics
+refinement, the databases of both versions now register only 2/117 images,
+also with the mapper settings of the tables, where October's registered
+117/117: the first bundle adjustment drives the camera to f = 1136, k = 10.7,
+the failure described in ASSUMPTIONS.md R5.
+
 | Method | Pre-processing (s) | Feature matching (s) | CPU % (1 core = 100) | CPU % of machine | Keypoints / img | Raw matches / img | Verified matches / img | Scored pairs | Inlier ratio (pooled) | Inlier ratio (median of pairs) | Median Sampson (px) | Median SE (normalised²) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | AV1 MV, libaom (COLMAP verification) | 4.5 | 82.1 | 721 | 90.2 | 20,757 | 351,240 | 343,857 | 5,171 | 0.970 | – | 0.611 | 7.23e-07 |
@@ -348,9 +368,10 @@ frames with low-delay libaom gives 72 k points and 0.22 m, in 124 s (ASSUMPTIONS
   one (ASSUMPTIONS.md R4). Exact matching gives 9 % more raw matches than
   the approximate matcher, and 35.4 k points instead of 33.8 k at the same
   0.38 px reprojection error.
-- **DISK + LightGlue (Lunar Lake GPU)** is the slowest front end: 191 s
-  (19 s extraction, 173 s matching and verification for 1,115 pairs). That is
-  6× VA-API's 34 s, 2.2× libaom's 87 s and 9× SIFT sequential's 22 s; the
+- **DISK + LightGlue (Lunar Lake GPU)** is the slowest front end: 157 s
+  in mixed precision (20 s extraction, 136 s matching and verification for
+  1,115 pairs; 191 s in the table above, before mixed precision). That is
+  4.6× VA-API's 34 s, 1.8× libaom's 87 s and 7× SIFT sequential's 22 s; the
   paper's Table I has it at 9× its libaom MV front end.
   Its raw matches have the highest inlier ratio (0.993), but they are less
   precise: median Sampson error 0.35 px (SIFT 0.16 px, VA-API 0.31 px) and

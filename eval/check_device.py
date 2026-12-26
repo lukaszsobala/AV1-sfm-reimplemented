@@ -4,7 +4,7 @@
 
 Reports: exact SIFT matching (must be identical), the DISK score map and
 keypoints, and LightGlue matches on identical inputs (small differences are
-expected from floating-point arithmetic and float16 attention; large ones mean
+expected from floating-point arithmetic and mixed precision; large ones mean
 a device problem), with the time per image pair of each LightGlue setting.
 """
 
@@ -103,7 +103,7 @@ def isolate_modules(nets, fc0, fc1, dev) -> None:
     torch = nets["cpu"].torch
     cpu_lg, dev_lg = nets["cpu"].lightglue, nets["device"].lightglue
     for net in nets.values():
-        configure(net, early_stop=False, prune=False, half=False)
+        configure(net, early_stop=False, prune=False, mixed=False)
     wanted = [
         (n, m)
         for n, m in cpu_lg.named_modules()
@@ -206,19 +206,26 @@ def primitives(dev) -> None:
                 print(f"  {name:38s} FAILED: {type(e).__name__}: {e}")
 
 
-def configure(net: DiskLightGlue, *, early_stop=True, prune=True, half=None):
-    gpu = net.device.type != "cpu"
-    net.lightglue.conf.depth_confidence = 0.95 if early_stop else -1
-    net.prune = prune
-    net.half_attention = gpu if half is None else half
-    net.prune_min_keypoints = 1536 if net.half_attention else 1024
+def configure(net: DiskLightGlue, *, early_stop=True, prune=True, mixed=None):
+    """Change LightGlue's settings; prunes from the same number of keypoints on every device."""
+    from kornia.feature.lightglue import Attention
+
+    lg = net.lightglue
+    mixed = net.device.type != "cpu" if mixed is None else mixed
+    lg.conf.depth_confidence = 0.95 if early_stop else -1
+    lg.conf.width_confidence = 0.99 if prune else -1
+    lg.conf.mp = lg.conf.flash = mixed
+    for m in lg.modules():
+        if isinstance(m, Attention):
+            m.allow_flash = mixed  # float16 attention on CUDA
+    lg.pruning_keypoint_thresholds = dict.fromkeys((net.device.type, "flash"), 1536)
 
 
 def lightglue_variants(nets, fd0, fd1, fc0, fc1) -> None:
     """LightGlue on identical inputs: per-layer differences, then full matching."""
     # Layer by layer in float32, without early stopping or pruning (all layers run).
     for net in nets.values():
-        configure(net, early_stop=False, prune=False, half=False)
+        configure(net, early_stop=False, prune=False, mixed=False)
     outs = {}
     for key, (f0, f1) in {"cpu": (fc0, fc1), "device": (fd0, fd1)}.items():
         lg, rec = nets[key].lightglue, []
@@ -240,18 +247,16 @@ def lightglue_variants(nets, fd0, fd1, fc0, fc1) -> None:
         rel = (a - b).abs().max().item() / max(a.abs().max().item(), 1e-12)
         print(f"  {name:18s} max rel. diff {rel:.2e}")
 
-    # Full matching. The CPU reference always runs in float32, pruning (if any)
-    # from the same number of keypoints as the device.
+    # Full matching. The CPU reference always runs in float32.
     variants = {
-        "fp32, no pruning": {"prune": False, "half": False},
-        "fp32, pruning": {"half": False},
-        "fp16 attention, no pruning": {"prune": False},
-        "default (fp16, pruning)": {},
+        "fp32, no pruning": {"prune": False, "mixed": False},
+        "fp32, pruning": {"mixed": False},
+        "mixed precision, no pruning": {"prune": False},
+        "default (mixed, pruning)": {},
     }
     for name, cfg in variants.items():
         configure(nets["device"], **cfg)
-        configure(nets["cpu"], prune=cfg.get("prune", True), half=False)
-        nets["cpu"].prune_min_keypoints = nets["device"].prune_min_keypoints
+        configure(nets["cpu"], prune=cfg.get("prune", True), mixed=False)
         lc = nets["cpu"].match(fc0, fc1)
         ld = nets["device"].match(fd0, fd1)
         dev = nets["device"].device
