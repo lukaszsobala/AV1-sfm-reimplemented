@@ -42,6 +42,10 @@ def test_the_largest_model_is_written_first(tmp_path, monkeypatch, sizes):
         assert pycolmap.Reconstruction(tmp_path / str(i)).num_reg_images() == n
 
 
+def models_in(out: Path) -> list[Path]:
+    return [p.parent for p in out.rglob("images.bin")]
+
+
 def test_an_interrupted_reordering_keeps_the_models(tmp_path, monkeypatch):
     models = {i: model(n) for i, n in enumerate((2, 5, 9))}
     for i, rec in models.items():
@@ -63,5 +67,5 @@ def test_an_interrupted_reordering_keeps_the_models(tmp_path, monkeypatch):
         with monkeypatch.context() as m, pytest.raises(KeyboardInterrupt):
             m.setattr(Path, "rename", interrupted)
             mapping._largest_first(dict(models), out)
-        sizes = [pycolmap.Reconstruction(p).num_reg_images() for p in out.iterdir()]
+        sizes = [pycolmap.Reconstruction(p).num_reg_images() for p in models_in(out)]
         assert sorted(sizes) == [2, 5, 9]

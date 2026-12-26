@@ -46,6 +46,8 @@ def main() -> None:
     device = pick_device(a.device)
     params = tuple(float(v) for v in a.camera_params.split(",")) if a.camera_params else None
     images = list_images(a.image_dir)
+    if not images:
+        raise SystemExit(f"no images in {a.image_dir}")
     # Loading and warm-up may fail, so they come before an old database is replaced.
     model = DiskLightGlue(  # not timed: one-off load / download
         device,

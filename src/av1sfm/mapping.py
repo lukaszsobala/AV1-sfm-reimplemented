@@ -25,6 +25,7 @@ The same mapper settings are used for every matching method:
 
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 from typing import Literal
 
@@ -130,14 +131,17 @@ def _largest_first(
 ) -> dict[int, pycolmap.Reconstruction]:
     """Renumber the models and their folders by registered images, so that 0 is
     the reconstruction and not, say, a failed first attempt with two images.
-    The folders are only renamed: an interruption cannot lose a model."""
+    The folders are only moved: an interruption cannot lose a model, but can
+    leave some in `out_dir/unsorted-*`."""
     order = sorted(recs, key=lambda i: recs[i].num_reg_images(), reverse=True)
     if order == list(recs):
         return recs
+    unsorted = Path(tempfile.mkdtemp(prefix="unsorted-", dir=out_dir))
     for i in recs:
-        (out_dir / str(i)).rename(out_dir / f"unsorted-{i}")
+        (out_dir / str(i)).rename(unsorted / str(i))
     for new, old in enumerate(order):
-        (out_dir / f"unsorted-{old}").rename(out_dir / str(new))
+        (unsorted / str(old)).rename(out_dir / str(new))
+    unsorted.rmdir()
     return {new: recs[old] for new, old in enumerate(order)}
 
 
