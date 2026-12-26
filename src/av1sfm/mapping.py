@@ -25,7 +25,7 @@ The same mapper settings are used for every matching method:
 
 from __future__ import annotations
 
-import shutil
+import tempfile
 from pathlib import Path
 from typing import Literal
 
@@ -130,15 +130,18 @@ def _largest_first(
     recs: dict[int, pycolmap.Reconstruction], out_dir: Path
 ) -> dict[int, pycolmap.Reconstruction]:
     """Renumber the models and their folders by registered images, so that 0 is
-    the reconstruction and not, say, a failed first attempt with two images."""
+    the reconstruction and not, say, a failed first attempt with two images.
+    COLMAP's folders stay in place until all the new ones are written."""
     ordered = sorted(recs.values(), key=lambda r: r.num_reg_images(), reverse=True)
     if ordered == list(recs.values()):
         return recs
-    for i in recs:
-        shutil.rmtree(out_dir / str(i), ignore_errors=True)
-    for i, rec in enumerate(ordered):
-        (out_dir / str(i)).mkdir()
-        rec.write(out_dir / str(i))
+    with tempfile.TemporaryDirectory(dir=out_dir) as tmp:
+        for i, rec in enumerate(ordered):
+            (Path(tmp) / f"new{i}").mkdir()
+            rec.write(Path(tmp) / f"new{i}")
+        for i in range(len(ordered)):
+            (out_dir / str(i)).rename(Path(tmp) / f"old{i}")
+            (Path(tmp) / f"new{i}").rename(out_dir / str(i))
     return dict(enumerate(ordered))
 
 

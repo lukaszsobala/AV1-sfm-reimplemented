@@ -46,14 +46,15 @@ def main() -> None:
     device = pick_device(a.device)
     params = tuple(float(v) for v in a.camera_params.split(",")) if a.camera_params else None
     images = list_images(a.image_dir)
-    ids = create_database(
-        a.database, a.image_dir, [p.name for p in images], CameraSpec(a.camera_model, params)
-    )
-    model = DiskLightGlue(  # not timed: one-off load / download
+    model = DiskLightGlue(  # not timed: one-off load / download; may fail,
+        # so it comes before the old database is replaced
         device,
         a.max_keypoints,
         mixed_precision=False if a.fp32 else None,
         prune=not a.no_pruning,
+    )
+    ids = create_database(
+        a.database, a.image_dir, [p.name for p in images], CameraSpec(a.camera_model, params)
     )
     if device.type != "cpu":  # not timed: first-call kernel compilation on GPUs
         f = model.extract(images[0])

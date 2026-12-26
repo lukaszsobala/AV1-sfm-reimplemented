@@ -37,3 +37,29 @@ def test_the_largest_model_is_written_first(tmp_path, monkeypatch, sizes):
     assert sorted(p.name for p in tmp_path.iterdir()) == [str(i) for i in range(len(sizes))]
     for i, n in enumerate(expected):
         assert pycolmap.Reconstruction(tmp_path / str(i)).num_reg_images() == n
+
+
+def test_a_failed_write_keeps_the_models(tmp_path, monkeypatch):
+    class Unwritable:
+        def __init__(self, num_images):
+            self.num_images = num_images
+
+        def num_reg_images(self):
+            return self.num_images
+
+        def write(self, _path):
+            raise OSError("disk full")
+
+    def mapper(_database, _images, out_dir, _options):
+        for i in (0, 1):
+            (out_dir / str(i)).mkdir()
+            (out_dir / str(i) / "model").write_text(f"model {i}")
+        return {0: Unwritable(2), 1: Unwritable(9)}
+
+    monkeypatch.setattr(pycolmap, "incremental_mapping", mapper)
+    with pytest.raises(OSError, match="disk full"):
+        mapping.run_mapper("db", "images", tmp_path)
+    assert {p.name: (p / "model").read_text() for p in tmp_path.iterdir()} == {
+        "0": "model 0",
+        "1": "model 1",
+    }
