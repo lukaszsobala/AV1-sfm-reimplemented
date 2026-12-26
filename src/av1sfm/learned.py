@@ -11,10 +11,10 @@ threshold (0.1). Weights are downloaded on first use into PyTorch's hub cache.
 LightGlue is kornia's own, with its early stopping and point pruning (kornia's
 defaults: depth confidence 0.95, width confidence 0.99). On a GPU it runs in
 mixed precision (kornia's `mp=True`: PyTorch's autocast, mostly float16) and
-prunes an image above 1536 keypoints; on the CPU it runs in float32 and always
-prunes. kornia 0.9.2 has no pruning threshold for device types other than CPU,
-MPS and CUDA and raises a KeyError on an Intel GPU, so `DiskLightGlue` adds one
-(docs/DEPENDENCY_ISSUES.md, entry 3).
+prunes an image above 1536 keypoints on Intel and CUDA GPUs; on the CPU it runs
+in float32 and always prunes. kornia 0.9.2 has no pruning threshold for device
+types other than CPU, MPS and CUDA and raises a KeyError on an Intel GPU, so
+`pruning_thresholds` adds one (docs/DEPENDENCY_ISSUES.md, entry 3).
 
 Everything runs on the device: DISK's keypoint selection, LightGlue's layers,
 pruning, dual softmax and match selection; only the final matches are copied to
@@ -35,6 +35,7 @@ import hashlib
 import http.client
 import io
 import os
+import re
 import tempfile
 import urllib.request
 from dataclasses import dataclass
@@ -52,6 +53,7 @@ if TYPE_CHECKING:  # PyTorch and kornia are optional
     import torch
 
 MAX_KEYPOINTS = 5000
+MIN_KORNIA = (0, 9, 2)  # tested; 0.8.3 ignores `mp` outside CUDA
 
 # DISK's `depth` weights, as kornia downloads them (same file at both URLs).
 DISK_FILE = "depth-save.pth"
@@ -117,6 +119,24 @@ def disk_weights() -> dict[str, torch.Tensor]:
     return torch.load(io.BytesIO(data), map_location="cpu", weights_only=False)["extractor"]
 
 
+def pruning_thresholds(device_type: str, mixed_precision: bool) -> dict[str, int]:
+    """kornia's table of the number of keypoints above which LightGlue prunes,
+    with CUDA's value for a device type that kornia does not list."""
+    from kornia.feature import LightGlue
+
+    default = 1536 if mixed_precision else 1024
+    return {device_type: default, **LightGlue.pruning_keypoint_thresholds}
+
+
+def check_kornia_version(version: str) -> None:
+    if tuple(int(n) for n in re.findall(r"\d+", version)[:3]) < MIN_KORNIA:
+        need = ".".join(map(str, MIN_KORNIA))
+        raise ImportError(
+            f"DISK + LightGlue needs kornia {need} or newer, found {version}: "
+            f"uv pip install 'kornia>={need}'"
+        )
+
+
 class DiskLightGlue:
     """DISK features and LightGlue matching on `device`.
 
@@ -135,10 +155,14 @@ class DiskLightGlue:
         torch = import_torch()
         check_xpu_driver(device)
         try:
+            import kornia
             from kornia.feature import DISK, LightGlue
             from kornia.feature.disk.detector import heatmap_to_keypoints
         except ImportError as e:  # pragma: no cover - depends on the environment
-            raise ImportError("DISK + LightGlue needs kornia: uv pip install kornia") from e
+            raise ImportError(
+                "DISK + LightGlue needs kornia: uv pip install 'kornia>=0.9.2'"
+            ) from e
+        check_kornia_version(kornia.__version__)
         self.torch, self.device, self.max_keypoints = torch, device, max_keypoints
         self.heatmap_to_keypoints = heatmap_to_keypoints
         self.mixed_precision = device.type != "cpu" if mixed_precision is None else mixed_precision
@@ -150,11 +174,9 @@ class DiskLightGlue:
         if not prune:
             options["width_confidence"] = -1
         self.lightglue = LightGlue("disk", **options).to(device).eval()
-        # Device types that kornia has no threshold for get CUDA's.
-        self.lightglue.pruning_keypoint_thresholds = {
-            device.type: 1536 if self.mixed_precision else 1024,
-            **LightGlue.pruning_keypoint_thresholds,
-        }
+        self.lightglue.pruning_keypoint_thresholds = pruning_thresholds(
+            device.type, self.mixed_precision
+        )
 
     def extract(self, image: Path) -> Features:
         bgr = cv2.imread(str(image), cv2.IMREAD_COLOR)

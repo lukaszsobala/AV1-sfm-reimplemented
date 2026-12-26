@@ -21,7 +21,7 @@ import numpy as np
 import pycolmap
 
 from av1sfm.devices import DEVICES, device_name, pick_device, synchronize
-from av1sfm.learned import DiskLightGlue, Features
+from av1sfm.learned import DiskLightGlue, Features, pruning_thresholds
 from av1sfm.sift_exact import match_descriptors
 
 
@@ -207,7 +207,7 @@ def primitives(dev) -> None:
 
 
 def configure(net: DiskLightGlue, *, early_stop=True, prune=True, mixed=None):
-    """Change LightGlue's settings; prunes from the same number of keypoints on every device."""
+    """Change LightGlue's settings as `DiskLightGlue` would set them."""
     from kornia.feature.lightglue import Attention
 
     lg = net.lightglue
@@ -218,7 +218,7 @@ def configure(net: DiskLightGlue, *, early_stop=True, prune=True, mixed=None):
     for m in lg.modules():
         if isinstance(m, Attention):
             m.allow_flash = mixed  # float16 attention on CUDA
-    lg.pruning_keypoint_thresholds = dict.fromkeys((net.device.type, "flash"), 1536)
+    lg.pruning_keypoint_thresholds = pruning_thresholds(net.device.type, mixed)
 
 
 def lightglue_variants(nets, fd0, fd1, fc0, fc1) -> None:
@@ -247,7 +247,8 @@ def lightglue_variants(nets, fd0, fd1, fc0, fc1) -> None:
         rel = (a - b).abs().max().item() / max(a.abs().max().item(), 1e-12)
         print(f"  {name:18s} max rel. diff {rel:.2e}")
 
-    # Full matching. The CPU reference always runs in float32.
+    # Full matching. The CPU reference always runs in float32, pruning (if any)
+    # from the same number of keypoints as the device.
     variants = {
         "fp32, no pruning": {"prune": False, "mixed": False},
         "fp32, pruning": {"mixed": False},
@@ -257,6 +258,8 @@ def lightglue_variants(nets, fd0, fd1, fc0, fc1) -> None:
     for name, cfg in variants.items():
         configure(nets["device"], **cfg)
         configure(nets["cpu"], prune=cfg.get("prune", True), mixed=False)
+        threshold = nets["device"].lightglue.pruning_min_kpts(nets["device"].device)
+        nets["cpu"].lightglue.pruning_keypoint_thresholds = {"cpu": threshold}
         lc = nets["cpu"].match(fc0, fc1)
         ld = nets["device"].match(fd0, fd1)
         dev = nets["device"].device

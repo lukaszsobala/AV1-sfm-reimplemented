@@ -2,8 +2,9 @@
 
 The same mapper settings are used for every matching method:
 
-  incremental  COLMAP's incremental mapper with its default settings, except
-               for two that cost time but not accuracy (docs/RESULTS.md,
+  incremental  COLMAP's incremental mapper with its default settings, which
+               include trying another initial pair if a model stays small,
+               except for two that cost time but not accuracy (docs/RESULTS.md,
                measured on KITTI with exact SIFT and MV databases):
                  * global bundle adjustments skip redundant 3D points
                    (`ba_global_ignore_redundant_points3D`; `prune=False` is
@@ -24,6 +25,7 @@ The same mapper settings are used for every matching method:
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from typing import Literal
 
@@ -40,7 +42,7 @@ def incremental_options(
     local_refinements: int = 1,
     global_ratio: float = 1.1,
 ) -> pycolmap.IncrementalPipelineOptions:
-    """COLMAP's incremental mapper with one shared model.
+    """Options of COLMAP's incremental mapper.
 
     `init_max_forward_motion` (COLMAP default 0.95) rejects initial pairs whose
     baseline is mostly along the optical axis; forward-driving sequences such
@@ -51,11 +53,13 @@ def incremental_options(
     `fix_intrinsics` keeps the shared camera at its (calibrated) initial value.
     With COLMAP's default refinement, a short-baseline initial pair can drive
     the SIMPLE_RADIAL distortion to |k| >> 1 in the first bundle adjustment;
-    COLMAP then treats the camera as bogus and registers nothing else.
+    COLMAP then treats the camera as bogus and registers nothing else. The
+    choice of the pair is partly random. With `multiple_models` (COLMAP's
+    default, kept here) it then starts another model from another pair.
     """
     opts = pycolmap.IncrementalPipelineOptions()
     opts.num_threads = num_threads
-    opts.multiple_models = False
+    opts.multiple_models = True
     opts.mapper.init_max_forward_motion = init_max_forward_motion
     opts.mapper.init_min_tri_angle = init_min_tri_angle
     opts.mapper.ba_global_ignore_redundant_points3D = prune
@@ -101,7 +105,7 @@ def run_mapper(
     global_ratio: float = 1.1,
     global_tracks_per_view: int | None = None,
 ) -> dict[int, pycolmap.Reconstruction]:
-    """Reconstruct; models are written to `out_dir/<index>`."""
+    """Reconstruct; models are written to `out_dir/<index>`, the largest first."""
     Path(out_dir).mkdir(parents=True, exist_ok=True)
     if mapper == "global":
         gopts = global_options(
@@ -118,7 +122,24 @@ def run_mapper(
         local_refinements=local_refinements,
         global_ratio=global_ratio,
     )
-    return pycolmap.incremental_mapping(database, image_dir, out_dir, opts)
+    recs = pycolmap.incremental_mapping(database, image_dir, out_dir, opts)
+    return _largest_first(recs, Path(out_dir))
+
+
+def _largest_first(
+    recs: dict[int, pycolmap.Reconstruction], out_dir: Path
+) -> dict[int, pycolmap.Reconstruction]:
+    """Renumber the models and their folders by registered images, so that 0 is
+    the reconstruction and not, say, a failed first attempt with two images."""
+    ordered = sorted(recs.values(), key=lambda r: r.num_reg_images(), reverse=True)
+    if ordered == list(recs.values()):
+        return recs
+    for i in recs:
+        shutil.rmtree(out_dir / str(i), ignore_errors=True)
+    for i, rec in enumerate(ordered):
+        (out_dir / str(i)).mkdir()
+        rec.write(out_dir / str(i))
+    return dict(enumerate(ordered))
 
 
 def largest_model(recs: dict[int, pycolmap.Reconstruction]) -> tuple[int, pycolmap.Reconstruction]:

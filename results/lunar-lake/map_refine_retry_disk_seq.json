@@ -1,0 +1,44 @@
+{
+  "timings": {
+    "mapper": {
+      "wall_s": 176.808,
+      "cpu_s": 594.06,
+      "cpu_percent": 336.0
+    }
+  },
+  "num_models": 2,
+  "mapper": "incremental",
+  "init_max_forward_motion": 1.0,
+  "init_min_tri_angle": 4.0,
+  "fix_intrinsics": false,
+  "prune_redundant_points": false,
+  "ba_local_refinements": 2,
+  "ba_global_ratio": 1.1,
+  "global_tracks_per_view": null,
+  "registered_images": 117,
+  "points3D": 44223,
+  "mean_reprojection_error_px": 0.8898724169943123,
+  "mean_track_length": 11.033828550754132,
+  "mean_observations_per_image": 4170.504273504273,
+  "camera": [
+    704.9446350367834,
+    607.1928,
+    185.2157,
+    0.0028640140289071334
+  ],
+  "final_global_ba_s": 11.562,
+  "mean_reprojection_error_after_ba_px": 0.8898508518661239,
+  "pose_error": {
+    "model": "runs/mixed/rec_retry_new/0",
+    "registered": 117,
+    "sim3_scale": 7.715977359163349,
+    "gt_path_length_m": 90.88840330492364,
+    "ate_rmse_m": 0.16745577643393214,
+    "ate_median_m": 0.0981862817509705,
+    "ate_max_m": 0.9204422236810342,
+    "rpe1_trans_rmse_m": 0.03710969996197338,
+    "rpe1_rot_mean_deg": 0.06675884823068153,
+    "rpe10_trans_rmse_m": 0.23079671369559535,
+    "rpe10_rot_mean_deg": 0.35818099812700405
+  }
+}

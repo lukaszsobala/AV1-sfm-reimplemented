@@ -100,3 +100,52 @@ def test_an_image_matches_itself(weights, name, prune):
     assert (matches[:, 0] == matches[:, 1]).all()
     empty = learned.Features(f.keypoints[:0], f.descriptors[:0], f.size)
     assert model.match(f, empty).shape == (0, 2)
+
+
+@pytest.mark.parametrize("name", ["xpu", "cuda"])
+def test_pruned_points_keep_their_indices(weights, name):
+    """More keypoints than the threshold, half of them without a counterpart."""
+    if not getattr(torch, name).is_available():
+        pytest.skip(f"no {name} device")
+    if not list((Path(torch.hub.get_dir()) / "checkpoints").glob("disk_lightglue*")):
+        pytest.skip("LightGlue's weights are not cached")
+    model = learned.DiskLightGlue(torch.device(name))
+    n = 2000
+    assert n > model.lightglue.pruning_min_kpts(model.device)
+    g = torch.Generator().manual_seed(0)
+    keypoints = torch.rand(n, 2, generator=g) * 1000
+    descriptors = torch.nn.functional.normalize(torch.randn(2, n, 128, generator=g), dim=-1)
+    order = torch.randperm(n, generator=g)  # point i of image 1 is point order[i] of image 0
+    other = descriptors[0].clone()
+    other[n // 2 :] = descriptors[1][n // 2 :]
+    f0 = learned.Features(keypoints.to(name), descriptors[0].to(name), (1000, 1000))
+    f1 = learned.Features(keypoints[order].to(name), other[order].to(name), (1000, 1000))
+    outputs = []
+    model.lightglue.register_forward_hook(lambda _m, _i, out: outputs.append(out))
+    matches = model.match(f0, f1)
+    layers = outputs[0]["prune0"]  # layers each point went through
+    assert layers.min() < layers.max(), "no point was pruned"
+    assert len(matches) > 0.8 * n / 2
+    right = matches[:, 0] == order.numpy()[matches[:, 1]]
+    assert right[matches[:, 0] < n // 2].all()  # the points with a counterpart
+
+
+@pytest.mark.parametrize("version", ["0.9.2", "0.9.3.dev", "0.10.0", "1.0"])
+def test_supported_kornia(version):
+    learned.check_kornia_version(version)
+
+
+@pytest.mark.parametrize("version", ["0.8.3", "0.9.1"])
+def test_old_kornia_is_refused(version):
+    with pytest.raises(ImportError, match=r"0\.9\.2 or newer"):
+        learned.check_kornia_version(version)
+
+
+def test_pruning_thresholds():
+    """kornia's own entries win; a device type it does not list gets CUDA's value."""
+    from kornia.feature import LightGlue
+
+    listed = LightGlue.pruning_keypoint_thresholds
+    assert learned.pruning_thresholds("cpu", False) == listed
+    assert learned.pruning_thresholds("other", True)["other"] == listed["flash"]
+    assert learned.pruning_thresholds("other", False)["other"] == listed["cuda"]

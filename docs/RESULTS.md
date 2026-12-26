@@ -68,7 +68,10 @@ How to read the tables:
   forward-motion initialisation settings (ASSUMPTIONS.md R5). The first table
   fixes the shared SIMPLE_RADIAL camera at the KITTI calibration; the second
   uses COLMAP's default intrinsics refinement, under which some MV databases
-  collapse to two images (R5).
+  collapse to two images (R5). The collapse comes from the initial pair, not
+  from the matches; av1sfm now lets COLMAP retry
+  ([below](#refined-intrinsics-why-some-runs-collapsed)). The cloud results
+  (libaom, 2/117) were measured before that.
 - The trusted-MV variant has no scoring row: its raw matches are the verified
   libaom row's.
 
@@ -182,11 +185,7 @@ defaults, mapper run twice:
 The two share 99.7 % of their raw matches. The trajectory error is 2–5 %
 higher, within what other small changes to the optimisation cause (see "Mapper
 defaults" below). The earlier code took 173 s for matching in October; what
-made it slower since was not investigated. With COLMAP's intrinsics
-refinement, the databases of both versions now register only 2/117 images,
-also with the mapper settings of the tables, where October's registered
-117/117: the first bundle adjustment drives the camera to f = 1136, k = 10.7,
-the failure described in ASSUMPTIONS.md R5.
+made it slower since was not investigated.
 
 | Method | Pre-processing (s) | Feature matching (s) | CPU % (1 core = 100) | CPU % of machine | Keypoints / img | Raw matches / img | Verified matches / img | Scored pairs | Inlier ratio (pooled) | Inlier ratio (median of pairs) | Median Sampson (px) | Median SE (normalised²) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -214,13 +213,41 @@ SfM, COLMAP default intrinsics refinement:
 
 | Method | Registered | 3D points | Reproj. error (px) | Mean track length | Mapper wall (s) | Final global BA (s) |
 |---|---:|---:|---:|---:|---:|---:|
-| AV1 MV, libaom (COLMAP verification) | 2/117 | 29,395 | 0.352 | 2.00 | 12.1 | 5.6 |
-| AV1 MV, Intel QSV (COLMAP verification) | 2/117 | 9,667 | 0.221 | 2.00 | 1.9 | 0.6 |
+| AV1 MV, libaom (COLMAP verification)† | 117/117 | 203,525 | 0.890 | 10.46 | 1,263.0 | 35.7 |
+| AV1 MV, Intel QSV (COLMAP verification)† | 117/117 | 100,733 | 0.803 | 9.94 | 413.5 | 20.4 |
 | AV1 MV, VA-API (COLMAP verification) | 117/117 | 115,251 | 0.594 | 8.72 | 257.2 | 21.7 |
 | SIFT sequential (overlap 10) | 117/117 | 33,768 | 0.372 | 7.45 | 45.2 | 4.2 |
 | SIFT exhaustive | 117/117 | 36,722 | 0.384 | 7.47 | 70.7 | 5.8 |
 | SIFT sequential, exact matching (PyTorch) | 117/117 | 35,323 | 0.375 | 7.39 | 48.0 | 2.9 |
 | DISK + LightGlue sequential (overlap 10) | 117/117 | 44,244 | 0.890 | 11.03 | 173.3 | 7.0 |
+
+† Measured on 2026-12-26, after the change described next. In October, without
+it, libaom and QSV registered 2/117.
+
+### Refined intrinsics: why some runs collapsed
+
+With refined intrinsics, a run could end with two registered images. The mapper
+then had started from two neighbouring frames. They differ too little to
+constrain the camera, and the first bundle adjustment drives it far off (DISK +
+LightGlue: f = 1136, k = 10.7; QSV: f = 977, k = 46.4), so that no other image
+registers. COLMAP normally rejects such pairs, but its test is random, and the
+result varies between runs on the same database:
+
+| Database | Runs that collapsed | Initial pair (frames) |
+|---|---:|---|
+| DISK + LightGlue, float16 attention | 7 of 12 | 86, 87 |
+| DISK + LightGlue, mixed precision | 5 of 12 | 86, 87 |
+| QSV | 6 of 6 | 12, 13 |
+
+The 117/117 of DISK + LightGlue in the table was therefore partly luck.
+COLMAP recovers by starting another model from another pair
+(`multiple_models`, its default), which av1sfm had turned off. It is on since
+2026-12-26, and the largest model is written first. With it, DISK + LightGlue
+recovered from the bad pair in all 5 complete runs to 117/117 images (one with
+the table's settings: 44,223 points, 0.890 px, f = 704.9), and QSV and libaom
+as in the table (one run each, f = 701.3 and 694.2). libaom also started from
+frames 12 and 13. Runs with fixed intrinsics are not affected: none collapsed.
+Sources: `results/lunar-lake/map_refine_retry_*.json`.
 
 ## Speed: where the time goes and the mapper defaults (Lunar Lake, Performance profile)
 
@@ -350,9 +377,10 @@ frames with low-delay libaom gives 72 k points and 0.22 m, in 124 s (ASSUMPTIONS
   keypoints (larger blocks) but cleaner matches: VA-API reaches 0.988 inlier
   ratio, 0.31 px Sampson error and a 0.60 px reconstruction, against libaom's
   0.970, 0.61 px and 0.89 px. With COLMAP's default intrinsics refinement,
-  the VA-API database still registers 117/117, while the libaom and QSV
-  databases collapse to two images (as does libaom's in the cloud run; the
-  trusted-MV and SVT-AV1 databases survive there).
+  all three motion-vector databases register 117/117. libaom's
+  and QSV's need COLMAP's retry with another initial pair: without it they
+  collapse to two images, as does libaom's in the cloud run
+  ([why](#refined-intrinsics-why-some-runs-collapsed)).
 - **End to end on Lunar Lake.** Up to the mapper, VA-API takes 34 s (0.5 s
   encode + 33 s matching with COLMAP verification), SIFT sequential 22 s
   (7.5 + 14.6 s) and SIFT exhaustive 95 s (7.7 + 87.7 s). VA-API's encode is

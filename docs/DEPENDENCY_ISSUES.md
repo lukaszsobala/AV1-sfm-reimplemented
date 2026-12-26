@@ -158,7 +158,7 @@ LightGlue("disk").pruning_min_kpts(torch.device("xpu"))  # KeyError: 'xpu'
 kornia 0.9.2 still has this bug.
 
 **Workaround:** `DiskLightGlue` adds an entry for the device type to its
-model's `pruning_keypoint_thresholds`, with CUDA's values: 1536 keypoints in
+model's `pruning_keypoint_thresholds` (`pruning_thresholds`), with CUDA's values: 1536 keypoints in
 mixed precision, else 1024. A default for unlisted device types is proposed
 upstream in [kornia #7164](https://github.com/kornia/kornia/pull/7164). Until
 2026-12-26 av1sfm ran kornia's layers in a forward pass of its own.
@@ -177,7 +177,9 @@ float16 on CUDA.
 
 **What av1sfm does:** on a GPU it runs kornia's LightGlue with `mp=True`, which
 puts the whole network under PyTorch's autocast (float16 on Intel GPUs), not
-only the attention. Until 2026-12-26 it ran float16 attention in a forward pass
+only the attention. This needs kornia 0.9.2 or newer (the tested version;
+0.8.3 ignores `mp` outside CUDA), and `DiskLightGlue` refuses older ones. Until
+2026-12-26 it ran float16 attention in a forward pass
 of its own, which was slower: 212 s against 136 s for matching and verification
 on 117 KITTI frames ([RESULTS.md](RESULTS.md)). Float32 without pruning had
 taken 1,037 s, with practically the same matches and reconstruction.
@@ -258,9 +260,12 @@ With the default `init_max_forward_motion = 0.95`, the mapper never finds an
 initial image pair on KITTI's forward drive. With COLMAP's default intrinsics
 refinement, several motion-vector databases collapse to two registered images:
 the first bundle adjustment drives the radial distortion to implausible values
-and COLMAP rejects the camera. The evaluation uses `init_max_forward_motion =
-1.0`, `init_min_tri_angle = 4`, and reports both fixed and refined
-intrinsics (ASSUMPTIONS.md R5).
+and COLMAP rejects the camera. This happens when the mapper starts from two
+neighbouring frames, which is partly random. The evaluation uses
+`init_max_forward_motion = 1.0`, `init_min_tri_angle = 4`, and reports both
+fixed and refined intrinsics (ASSUMPTIONS.md R5). av1sfm lets COLMAP try
+another initial pair (`multiple_models`, COLMAP's default; off in av1sfm until
+2026-12-26) and writes the largest model first.
 
 ## Video encoding
 
